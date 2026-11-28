@@ -153,6 +153,8 @@ check() { # <lib.a> <target> <exports.txt>
   local lib=$1 t=$2 exports=$3 log="$WORK/check.log" other
   target_info "$t"
   thin_or_die "$lib" "$ARCH"
+  # nm --no-llvm-bc silently skips a bitcode member, so allow one member only.
+  [[ "$(ar t "$lib" | grep -vc '^__\.SYMDEF')" == 1 ]] || die "$lib: expected exactly one pre-linked object"
   if ! diff <({ read_exports "$exports"; echo "$PERSONALITY"; } | sort -u) \
             <(nm --no-llvm-bc -gUj "$lib" | grep -v -e '^$' -e ':$' | sort -u); then
     die "$lib: defined globals differ from $exports plus $PERSONALITY (< expected, > actual)"
