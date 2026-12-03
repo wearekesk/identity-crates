@@ -97,8 +97,15 @@ impl TD1FormatMRZParser {
             // Default handling for unknown country patterns
             // If position 14 is '<' then document number is long and split across different indexes
             if &first_line[14..15] == "<" {
-                // tmpString from substring(15,28) with trailing '<' removed
-                let tmp_string = first_line[15..28].trim_end_matches('<').to_string();
+                // The remaining characters of the document number and its check
+                // digit start at position 16 and end before the next filler. The
+                // check digit can be in position 29 at the latest (ICAO 9303-5
+                // §4.2.4), so look at positions 16-29.
+                let tmp_string = first_line[15..29]
+                    .split('<')
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
                 // last char of tmp_string is the check digit
                 if tmp_string.is_empty() {
                     return Err(MRZError::invalid_document_number());
@@ -283,6 +290,45 @@ mod tests {
         assert_eq!(res.birth_date.year(), 1974);
         assert_eq!(res.birth_date.month(), 8);
         assert_eq!(res.birth_date.day(), 12);
+    }
+
+    #[test]
+    fn parse_long_document_number() {
+        // 12-character document number: the 3 remaining characters and the
+        // check digit (9) follow the filler at position 15.
+        let lines = vec![
+            "I<UTOD23145890<7349<<<<<<<<<<<".to_string(),
+            "7408122F1204159UTO<<<<<<<<<<<6".to_string(),
+            "ERIKSSON<<ANNA<MARIA<<<<<<<<<<".to_string(),
+        ];
+        let res = TD1FormatMRZParser::parse(&lines).expect("should parse");
+        assert_eq!(res.document_number, "D23145890734");
+
+        // Optional data after the filler that ends the document number must
+        // not be taken for the check digit.
+        let lines = vec![
+            "I<UTOD23145890<7349<<<<<<<<<X<".to_string(),
+            "7408122F1204159UTO<<<<<<<<<<<9".to_string(),
+            "ERIKSSON<<ANNA<MARIA<<<<<<<<<<".to_string(),
+        ];
+        let res = TD1FormatMRZParser::parse(&lines).expect("should parse");
+        assert_eq!(res.document_number, "D23145890734");
+        assert_eq!(res.personal_number, "X");
+    }
+
+    #[test]
+    fn parse_longest_document_number() {
+        // ICAO 9303-5 §4.2.4: the last character of a long document number is
+        // in positions 16-28, so its check digit can be in position 29. Here
+        // the document number has 22 characters and the check digit (0) is
+        // in position 29.
+        let lines = vec![
+            "I<UTOD23145890<12345678901230<".to_string(),
+            "7408122F1204159UTO<<<<<<<<<<<8".to_string(),
+            "ERIKSSON<<ANNA<MARIA<<<<<<<<<<".to_string(),
+        ];
+        let res = TD1FormatMRZParser::parse(&lines).expect("should parse");
+        assert_eq!(res.document_number, "D231458901234567890123");
     }
 
     #[test]
